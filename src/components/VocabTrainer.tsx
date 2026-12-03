@@ -1,20 +1,30 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlertCircle,
   Check,
   ChevronLeft,
   ChevronRight,
   Eye,
   Flame,
+  HelpCircle,
   RefreshCw,
   Search,
+  Shuffle,
   Volume2,
   X,
 } from 'lucide-react';
 import {CURRICULUM_UNITS, VOCAB_ITEMS} from '../data/curriculum';
 import {GenderCode, LearningProgress, VocabItem} from '../types/learning';
 import {
-  matchesGermanVocabAnswer,
-  normalizeFrenchAnswer,
+  playCorrectSound,
+  playHalfMistakeSound,
+  playWrongSound,
+} from '../utils/sounds';
+import {
+  AnswerStatus,
+  buildWordMaskHint,
+  evaluateFrenchAnswer,
+  evaluateGermanVocabAnswer,
   speakFrench,
 } from '../utils/speech';
 import {AccentBar} from './AccentBar';
@@ -22,11 +32,12 @@ import {AccentBar} from './AccentBar';
 interface VocabTrainerProps {
   progress: LearningProgress;
   initialUnitId?: string;
-  onMarkVocab: (vocabId: string, mastered: boolean, xpEarned: number) => void;
+  onMarkVocab: (vocabId: string, status: AnswerStatus, xpEarned: number) => void;
   onBonusXp: (xpEarned: number) => void;
 }
 
 type VocabMode = 'de_to_fr' | 'fr_to_de' | 'sorter' | 'memory' | 'list';
+type StatusFilter = 'all' | 'open' | 'weak';
 
 const GENDER_LABEL: Record<GenderCode, string> = {
   m: 'Nomen maskulin (le / un)',
@@ -54,6 +65,61 @@ function buildMemoryDeck(items: VocabItem[]): MemoryCard[] {
   return cards.sort(() => Math.random() - 0.5);
 }
 
+function stripOptionalAnnotations(text: string): string {
+  return text
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildFrenchVocabCandidates(item: VocabItem): string[] {
+  const rawList = new Set<string>();
+  const addVariant = (fr: string) => {
+    const trimmed = fr.trim();
+    if (!trimmed) return;
+    rawList.add(trimmed);
+    const cleaned = stripOptionalAnnotations(trimmed);
+    if (cleaned) rawList.add(cleaned);
+
+    if (item.article) {
+      const art = item.article.trim();
+      const joined = art.endsWith("'") ? `${art}${trimmed}` : `${art} ${trimmed}`;
+      rawList.add(joined);
+      if (cleaned) {
+        const joinedClean = art.endsWith("'") ? `${art}${cleaned}` : `${art} ${cleaned}`;
+        rawList.add(joinedClean);
+      }
+      // Also allow stripping leading article if french already begins with one
+      const withoutLeadingArt = trimmed.replace(/^(le |la |les |un |une |des |l'|l’)/i, '').trim();
+      if (withoutLeadingArt && withoutLeadingArt !== trimmed) {
+        rawList.add(withoutLeadingArt);
+      }
+    }
+  };
+
+  addVariant(item.french);
+  for (const part of item.french.split('/')) {
+    addVariant(part);
+  }
+
+  return Array.from(rawList);
+}
+
+function formatFrenchDisplay(item: VocabItem): string {
+  if (!item.article) return item.french;
+  const frLower = item.french.toLowerCase();
+  if (
+    frLower.startsWith(`${item.article.toLowerCase()} `) ||
+    frLower.startsWith(`${item.article.toLowerCase()}`) && item.article.endsWith("'") ||
+    frLower.startsWith("l’")
+  ) {
+    return item.french;
+  }
+  return item.article.endsWith("'")
+    ? `${item.article}${item.french}`
+    : `${item.article} ${item.french}`;
+}
+
 export const VocabTrainer: React.FC<VocabTrainerProps> = ({
   progress,
   initialUnitId,
@@ -61,6 +127,10 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
   onBonusXp,
 }) => {
   const [selectedUnit, setSelectedUnit] = useState<string>(initialUnitId ?? 'all');
+  const [selectedSubsection, setSelectedSubsection] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [shuffledOrder, setShuffledOrder] = useState<string[] | null>(null);
+  const [autoAudio, setAutoAudio] = useState<boolean>(true);
   const [mode, setMode] = useState<VocabMode>('de_to_fr');
   const [searchQuery, setSearchQuery] = useState('');
   const [cardIndex, setCardIndex] = useState(0);
@@ -69,10 +139,41 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
   const [typedAnswer, setTypedAnswer] = useState('');
   const [showHint, setShowHint] = useState(false);
   const [writeFeedback, setWriteFeedback] = useState<{
-    correct: boolean;
+    status: AnswerStatus;
     expected: string;
+    reasonDe?: string;
+    skipped?: boolean;
   } | null>(null);
   const [typingCombo, setTypingCombo] = useState(0);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const nextBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const unitSubsections = useMemo(() => {
+    if (selectedUnit === 'all') return [];
+    const seen = new Set<string>();
+    for (const v of VOCAB_ITEMS) {
+      if (v.unitId === selectedUnit && v.subsection) {
+        seen.add(v.subsection);
+      }
+    }
+    return Array.from(seen);
+  }, [selectedUnit]);
+
+  const isWeakVocab = (id: string) =>
+    progress.halfMistakeVocabIds.includes(id) ||
+    (progress.practicedVocabIds.includes(id) &&
+      !progress.masteredVocabIds.includes(id));
+
+  const weakCountInUnit = useMemo(
+    () =>
+      VOCAB_ITEMS.filter(
+        (v) =>
+          (selectedUnit === 'all' || v.unitId === selectedUnit) &&
+          isWeakVocab(v.id)
+      ).length,
+    [selectedUnit, progress.halfMistakeVocabIds, progress.practicedVocabIds, progress.masteredVocabIds]
+  );
 
   // Artikel-Sortierer state
   const nounItems = useMemo(
@@ -80,9 +181,10 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
       VOCAB_ITEMS.filter(
         (v) =>
           (selectedUnit === 'all' || v.unitId === selectedUnit) &&
+          (selectedSubsection === 'all' || v.subsection === selectedSubsection) &&
           (v.gender === 'm' || v.gender === 'f' || v.gender === 'pl')
       ),
-    [selectedUnit]
+    [selectedUnit, selectedSubsection]
   );
   const [sorterIndex, setSorterIndex] = useState(0);
   const [sorterFeedback, setSorterFeedback] = useState<{
@@ -103,16 +205,41 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return VOCAB_ITEMS.filter((item) => {
-      const unitMatch = selectedUnit === 'all' || item.unitId === selectedUnit;
-      if (!unitMatch) return false;
+    const base = VOCAB_ITEMS.filter((item) => {
+      if (selectedUnit !== 'all' && item.unitId !== selectedUnit) return false;
+      if (
+        selectedSubsection !== 'all' &&
+        item.subsection !== selectedSubsection
+      ) {
+        return false;
+      }
+      if (statusFilter === 'open' && progress.masteredVocabIds.includes(item.id)) {
+        return false;
+      }
+      if (statusFilter === 'weak' && !isWeakVocab(item.id)) {
+        return false;
+      }
       if (!q) return true;
       return (
         item.french.toLowerCase().includes(q) ||
         item.german.toLowerCase().includes(q)
       );
     });
-  }, [selectedUnit, searchQuery]);
+
+    if (!shuffledOrder) return base;
+    const rank = new Map<string, number>();
+    shuffledOrder.forEach((id, idx) => rank.set(id, idx));
+    return [...base].sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
+  }, [
+    selectedUnit,
+    selectedSubsection,
+    statusFilter,
+    searchQuery,
+    shuffledOrder,
+    progress.masteredVocabIds,
+    progress.halfMistakeVocabIds,
+    progress.practicedVocabIds,
+  ]);
 
   const safeIndex =
     filteredItems.length > 0 ? Math.min(cardIndex, filteredItems.length - 1) : 0;
@@ -122,26 +249,52 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
     nounItems.length > 0 ? sorterIndex % nounItems.length : 0;
   const currentNoun: VocabItem | undefined = nounItems[safeSorterIndex];
 
+  // Auto-focus next button when feedback appears, or input when moving to next card
+  useEffect(() => {
+    if (writeFeedback) {
+      requestAnimationFrame(() => nextBtnRef.current?.focus());
+    } else if (mode === 'de_to_fr' || mode === 'fr_to_de') {
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }, [writeFeedback, safeIndex, mode]);
+
   const resetTypingState = () => {
     setTypedAnswer('');
     setShowHint(false);
     setWriteFeedback(null);
   };
 
-  const handleUnitChange = (unitId: string) => {
-    setSelectedUnit(unitId);
-    setCardIndex(0);
-    setSorterIndex(0);
-    setSorterFeedback(null);
-    resetTypingState();
-    const pool =
-      unitId === 'all'
-        ? VOCAB_ITEMS
-        : VOCAB_ITEMS.filter((v) => v.unitId === unitId);
+  const refreshMemoryForSelection = (unitId: string, sub: string) => {
+    const pool = VOCAB_ITEMS.filter(
+      (v) =>
+        (unitId === 'all' || v.unitId === unitId) &&
+        (sub === 'all' || v.subsection === sub)
+    );
     setMemoryDeck(buildMemoryDeck(pool.length >= 6 ? pool : VOCAB_ITEMS));
     setSelectedMemoryUids([]);
     setMatchedVocabIds([]);
     setMemoryMoves(0);
+  };
+
+  const handleUnitChange = (unitId: string) => {
+    setSelectedUnit(unitId);
+    setSelectedSubsection('all');
+    setShuffledOrder(null);
+    setCardIndex(0);
+    setSorterIndex(0);
+    setSorterFeedback(null);
+    resetTypingState();
+    refreshMemoryForSelection(unitId, 'all');
+  };
+
+  const handleSubsectionChange = (sub: string) => {
+    setSelectedSubsection(sub);
+    setShuffledOrder(null);
+    setCardIndex(0);
+    setSorterIndex(0);
+    setSorterFeedback(null);
+    resetTypingState();
+    refreshMemoryForSelection(selectedUnit, sub);
   };
 
   const handleModeChange = (nextMode: VocabMode) => {
@@ -149,65 +302,115 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
     resetTypingState();
     setSorterFeedback(null);
     if (nextMode === 'memory') {
-      const pool =
-        selectedUnit === 'all'
-          ? VOCAB_ITEMS
-          : VOCAB_ITEMS.filter((v) => v.unitId === selectedUnit);
-      setMemoryDeck(buildMemoryDeck(pool.length >= 6 ? pool : VOCAB_ITEMS));
-      setSelectedMemoryUids([]);
-      setMatchedVocabIds([]);
-      setMemoryMoves(0);
+      refreshMemoryForSelection(selectedUnit, selectedSubsection);
     }
+  };
+
+  const handleToggleShuffle = () => {
+    if (shuffledOrder) {
+      setShuffledOrder(null);
+    } else {
+      const ids = filteredItems.map((i) => i.id).sort(() => Math.random() - 0.5);
+      setShuffledOrder(ids);
+    }
+    setCardIndex(0);
+    resetTypingState();
   };
 
   const handleNextCard = () => {
     if (filteredItems.length === 0) return;
-    setCardIndex((prev) => (prev + 1) % filteredItems.length);
+    const nextIdx = (safeIndex + 1) % filteredItems.length;
+    setCardIndex(nextIdx);
     resetTypingState();
+    const nextWord = filteredItems[nextIdx];
+    if (autoAudio && mode === 'fr_to_de' && nextWord) {
+      speakFrench(formatFrenchDisplay(nextWord));
+    }
   };
 
   const handlePrevCard = () => {
     if (filteredItems.length === 0) return;
-    setCardIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length);
+    const prevIdx = (safeIndex - 1 + filteredItems.length) % filteredItems.length;
+    setCardIndex(prevIdx);
     resetTypingState();
+    const prevWord = filteredItems[prevIdx];
+    if (autoAudio && mode === 'fr_to_de' && prevWord) {
+      speakFrench(formatFrenchDisplay(prevWord));
+    }
   };
 
   const handleCheckTyped = (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentItem || writeFeedback) return;
 
+    const fullFr = formatFrenchDisplay(currentItem);
+
     if (mode === 'de_to_fr') {
-      const fullWithArticle = currentItem.article
-        ? `${currentItem.article} ${currentItem.french}`
-        : currentItem.french;
+      const candidates = buildFrenchVocabCandidates(currentItem);
+      const evaluation = evaluateFrenchAnswer(typedAnswer, candidates);
 
-      const normalizedUser = normalizeFrenchAnswer(typedAnswer);
-      const candidates = [
-        normalizeFrenchAnswer(currentItem.french),
-        normalizeFrenchAnswer(fullWithArticle),
-        normalizeFrenchAnswer(currentItem.french.split('/')[0]),
-      ];
+      setWriteFeedback({
+        status: evaluation.status,
+        expected: fullFr,
+        reasonDe: evaluation.reasonDe,
+      });
 
-      const isCorrect = candidates.some((c) => c === normalizedUser);
-      setWriteFeedback({correct: isCorrect, expected: fullWithArticle});
-      if (isCorrect) {
+      if (evaluation.status === 'correct') {
+        playCorrectSound();
         setTypingCombo((c) => c + 1);
-        onMarkVocab(currentItem.id, true, 15);
-        speakFrench(fullWithArticle);
+        onMarkVocab(currentItem.id, 'correct', 15);
+        if (autoAudio) {
+          setTimeout(() => speakFrench(fullFr), 240);
+        }
+      } else if (evaluation.status === 'half') {
+        playHalfMistakeSound();
+        onMarkVocab(currentItem.id, 'half', 7);
+        if (autoAudio) {
+          setTimeout(() => speakFrench(fullFr), 320);
+        }
       } else {
+        playWrongSound();
         setTypingCombo(0);
-        onMarkVocab(currentItem.id, false, 2);
+        onMarkVocab(currentItem.id, 'wrong', 2);
       }
     } else if (mode === 'fr_to_de') {
-      const isCorrect = matchesGermanVocabAnswer(typedAnswer, currentItem.german);
-      setWriteFeedback({correct: isCorrect, expected: currentItem.german});
-      if (isCorrect) {
+      const evaluation = evaluateGermanVocabAnswer(typedAnswer, currentItem.german);
+
+      setWriteFeedback({
+        status: evaluation.status,
+        expected: currentItem.german,
+        reasonDe: evaluation.reasonDe,
+      });
+
+      if (evaluation.status === 'correct') {
+        playCorrectSound();
         setTypingCombo((c) => c + 1);
-        onMarkVocab(currentItem.id, true, 15);
+        onMarkVocab(currentItem.id, 'correct', 15);
+      } else if (evaluation.status === 'half') {
+        playHalfMistakeSound();
+        onMarkVocab(currentItem.id, 'half', 7);
       } else {
+        playWrongSound();
         setTypingCombo(0);
-        onMarkVocab(currentItem.id, false, 2);
+        onMarkVocab(currentItem.id, 'wrong', 2);
       }
+    }
+  };
+
+  const handleGiveUpCard = () => {
+    if (!currentItem || writeFeedback) return;
+    const expected =
+      mode === 'de_to_fr' ? formatFrenchDisplay(currentItem) : currentItem.german;
+    playWrongSound();
+    setTypingCombo(0);
+    onMarkVocab(currentItem.id, 'wrong', 0);
+    setWriteFeedback({
+      status: 'wrong',
+      expected,
+      skipped: true,
+    });
+    if (autoAudio && mode === 'de_to_fr') {
+      setTimeout(() => speakFrench(formatFrenchDisplay(currentItem)), 260);
     }
   };
 
@@ -220,15 +423,16 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
       expected: currentNoun.gender,
     });
     if (isCorrect) {
+      playCorrectSound();
       setSorterCombo((c) => c + 1);
-      onMarkVocab(currentNoun.id, true, 10);
-      const full = currentNoun.article
-        ? `${currentNoun.article} ${currentNoun.french}`
-        : currentNoun.french;
-      speakFrench(full);
+      onMarkVocab(currentNoun.id, 'correct', 10);
+      if (autoAudio) {
+        setTimeout(() => speakFrench(formatFrenchDisplay(currentNoun)), 220);
+      }
     } else {
+      playWrongSound();
       setSorterCombo(0);
-      onMarkVocab(currentNoun.id, false, 2);
+      onMarkVocab(currentNoun.id, 'wrong', 2);
     }
   };
 
@@ -260,6 +464,7 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
         firstCard.vocabId === secondCard.vocabId &&
         firstCard.lang !== secondCard.lang
       ) {
+        playCorrectSound();
         const nextMatched = [...matchedVocabIds, firstCard.vocabId];
         setMatchedVocabIds(nextMatched);
         setSelectedMemoryUids([]);
@@ -269,6 +474,7 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
           onBonusXp(8);
         }
       } else {
+        playWrongSound();
         setMemoryLock(true);
         setTimeout(() => {
           setSelectedMemoryUids([]);
@@ -281,14 +487,17 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
   const masteredInSelection = filteredItems.filter((item) =>
     progress.masteredVocabIds.includes(item.id)
   ).length;
+  const halfInSelection = filteredItems.filter((item) =>
+    progress.halfMistakeVocabIds.includes(item.id)
+  ).length;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Header & Mode Switcher */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-200 pb-6">
         <div>
           <p className="text-xs text-slate-500">
-            Cornelsen À plus! 1 · Eingabe-Training (Tippen) & Lernspiele
+            Cornelsen À plus! 1 · Buchwortschatz S. 178–206 · Eingabe-Training & Spiele
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
             Vokabeltrainer: Tippen & Festigen
@@ -328,48 +537,152 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
       </div>
 
       {/* Unit Filter Tabs & Search */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Cornelsen Lektionen filtern">
-          <button
-            type="button"
-            onClick={() => handleUnitChange('all')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-              selectedUnit === 'all'
-                ? 'bg-blue-700 text-white'
-                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            Alle ({VOCAB_ITEMS.length})
-          </button>
-          {CURRICULUM_UNITS.map((unit) => (
+      <div className="space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Cornelsen Einheiten filtern">
             <button
-              key={unit.id}
               type="button"
-              onClick={() => handleUnitChange(unit.id)}
+              onClick={() => handleUnitChange('all')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                selectedUnit === unit.id
+                selectedUnit === 'all'
                   ? 'bg-blue-700 text-white'
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
               }`}
             >
-              {unit.number}: {unit.title.replace(' !', '')}
+              Alle ({VOCAB_ITEMS.length})
             </button>
-          ))}
+            {CURRICULUM_UNITS.map((unit) => (
+              <button
+                key={unit.id}
+                type="button"
+                onClick={() => handleUnitChange(unit.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  selectedUnit === unit.id
+                    ? 'bg-blue-700 text-white'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {unit.number}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full md:w-64 shrink-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCardIndex(0);
+                resetTypingState();
+              }}
+              placeholder="Vokabel suchen..."
+              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+            />
+          </div>
         </div>
 
-        <div className="relative w-full md:w-64 shrink-0">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCardIndex(0);
-              resetTypingState();
-            }}
-            placeholder="Vokabel suchen..."
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
-          />
+        {/* Subsection (Volet / Module) & QoL Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {unitSubsections.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Unterkapitel filtern">
+              <span className="text-xs text-slate-500 mr-1">Teil:</span>
+              <button
+                type="button"
+                onClick={() => handleSubsectionChange('all')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                  selectedSubsection === 'all'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Alle Teile
+              </button>
+              {unitSubsections.map((sub) => (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => handleSubsectionChange(sub)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                    selectedSubsection === sub
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {sub}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div />
+          )}
+
+          {/* Status & QoL Action Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-xs">
+              {(
+                [
+                  {id: 'all', label: 'Alle'},
+                  {id: 'open', label: 'Noch offen'},
+                  {
+                    id: 'weak',
+                    label:
+                      weakCountInUnit > 0
+                        ? `Fehler & ½ (${weakCountInUnit})`
+                        : 'Fehler & ½',
+                  },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(f.id);
+                    setCardIndex(0);
+                    resetTypingState();
+                  }}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                    statusFilter === f.id
+                      ? 'bg-blue-700 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {(mode === 'de_to_fr' || mode === 'fr_to_de') && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleToggleShuffle}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center gap-1.5 transition-colors ${
+                    shuffledOrder
+                      ? 'bg-blue-50 border-blue-300 text-blue-800'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>{shuffledOrder ? 'Gemischt' : 'Mischen'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAutoAudio((v) => !v)}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center gap-1.5 transition-colors ${
+                    autoAudio
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Auto-Audio: {autoAudio ? 'An' : 'Aus'}</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -378,11 +691,16 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
         <span>
           Auswahl: <strong className="text-slate-900 tabular-nums">{filteredItems.length}</strong> Vokabeln
         </span>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           {(mode === 'de_to_fr' || mode === 'fr_to_de') && (
             <span className="inline-flex items-center gap-1 text-amber-700 font-semibold tabular-nums">
               <Flame className="w-3.5 h-3.5" />
               Serie: {typingCombo}×
+            </span>
+          )}
+          {halfInSelection > 0 && (
+            <span className="tabular-nums text-amber-700 font-medium">
+              Halbe Fehler: <strong>{halfInSelection}</strong>
             </span>
           )}
           <span className="tabular-nums">
@@ -393,15 +711,20 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
 
       {filteredItems.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
-          <p className="font-display font-semibold text-slate-900">Keine Vokabel gefunden</p>
+          <p className="font-display font-semibold text-slate-900">Keine Vokabel in dieser Auswahl</p>
           <p className="text-sm text-slate-600">
-            Probiere einen anderen Suchbegriff oder wähle „Alle“ Lektionen aus.
+            {statusFilter === 'weak'
+              ? 'Super — du hast aktuell keine offenen Fehler oder halben Fehler in diesem Bereich!'
+              : statusFilter === 'open'
+                ? 'Alle Vokabeln dieser Auswahl sind schon sicher gelernt!'
+                : 'Probiere einen anderen Suchbegriff oder wähle „Alle“ Einheiten aus.'}
           </p>
           <button
             type="button"
             onClick={() => {
               setSearchQuery('');
-              handleUnitChange('all');
+              setStatusFilter('all');
+              setSelectedSubsection('all');
             }}
             className="px-4 py-2 text-xs font-semibold bg-slate-100 text-slate-800 rounded-lg hover:bg-slate-200"
           >
@@ -412,11 +735,12 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
         /* TYPING MODES: DE -> FR and FR -> DE */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
-            <div className="flex items-center justify-between text-xs text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <span>
                 {mode === 'de_to_fr' ? 'Modus: Deutsch → Französisch' : 'Modus: Französisch → Deutsch'} · Wort{' '}
                 <strong className="text-slate-900 tabular-nums">{safeIndex + 1}</strong> von{' '}
                 <span className="tabular-nums">{filteredItems.length}</span>
+                {currentItem.subsection ? ` · ${currentItem.subsection}` : ''}
               </span>
               <span>{GENDER_LABEL[currentItem.gender]}</span>
             </div>
@@ -439,10 +763,7 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
                   <div>
                     <p className="text-xs text-slate-500">Übersetze & tippe auf Deutsch ein:</p>
                     <p className="font-display text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
-                      {currentItem.article && (
-                        <span className="text-blue-700 mr-2">{currentItem.article}</span>
-                      )}
-                      {currentItem.french}
+                      {formatFrenchDisplay(currentItem)}
                     </p>
                     <p className="text-xs font-mono text-slate-500 mt-2">
                       Aussprache: {currentItem.phoneticHint}
@@ -450,13 +771,7 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      speakFrench(
-                        currentItem.article
-                          ? `${currentItem.article} ${currentItem.french}`
-                          : currentItem.french
-                      )
-                    }
+                    onClick={() => speakFrench(formatFrenchDisplay(currentItem))}
                     className="px-3 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 shrink-0"
                   >
                     <Volume2 className="w-4 h-4" />
@@ -466,10 +781,10 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
               )}
 
               {showHint && !writeFeedback && (
-                <p className="text-xs font-mono text-blue-800 bg-blue-50 border border-blue-200 rounded-md px-3 py-1.5">
+                <p className="text-xs font-mono text-blue-800 bg-blue-50 border border-blue-200 rounded-md px-3 py-2">
                   Hinweis:{' '}
                   {mode === 'de_to_fr'
-                    ? `Beginnt mit „${currentItem.french.slice(0, 2)}...“ (${currentItem.french.length} Buchstaben)`
+                    ? buildWordMaskHint(formatFrenchDisplay(currentItem))
                     : `Beispielsatz: ${currentItem.exampleFr}`}
                 </p>
               )}
@@ -477,11 +792,15 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
 
             <form onSubmit={handleCheckTyped} className="space-y-4">
               <input
+                ref={inputRef}
                 type="text"
                 value={typedAnswer}
                 onChange={(e) => setTypedAnswer(e.target.value)}
                 disabled={writeFeedback !== null}
                 autoFocus
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder={
                   mode === 'de_to_fr'
                     ? 'Französische Vokabel eintippen...'
@@ -493,6 +812,9 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
               {mode === 'de_to_fr' && (
                 <AccentBar
                   disabled={writeFeedback !== null}
+                  inputRef={inputRef}
+                  currentValue={typedAnswer}
+                  onChangeValue={setTypedAnswer}
                   onInsert={(char) => setTypedAnswer((prev) => prev + char)}
                 />
               )}
@@ -500,40 +822,51 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
               {writeFeedback && (
                 <div
                   className={`p-4 rounded-xl border space-y-2 ${
-                    writeFeedback.correct
+                    writeFeedback.status === 'correct'
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                      : writeFeedback.status === 'half'
+                        ? 'bg-amber-50 border-amber-300 text-amber-950'
+                        : 'bg-rose-50 border-rose-200 text-rose-900'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-semibold text-sm flex items-center gap-1.5">
-                      {writeFeedback.correct ? (
+                      {writeFeedback.status === 'correct' ? (
                         <>
                           <Check className="w-4 h-4" />
-                          <span>Richtig! (+15 XP)</span>
+                          <span>Perfekt! (+15 XP)</span>
+                        </>
+                      ) : writeFeedback.status === 'half' ? (
+                        <>
+                          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                          <span>
+                            Halber Fehler (+7 XP) – Richtig: {writeFeedback.expected}
+                          </span>
                         </>
                       ) : (
                         <>
-                          <X className="w-4 h-4" />
-                          <span>Lösung: {writeFeedback.expected}</span>
+                          <X className="w-4 h-4 shrink-0" />
+                          <span>
+                            {writeFeedback.skipped ? 'Lösung: ' : 'Leider falsch – Lösung: '}
+                            {writeFeedback.expected}
+                          </span>
                         </>
                       )}
                     </p>
                     <button
                       type="button"
-                      onClick={() =>
-                        speakFrench(
-                          currentItem.article
-                            ? `${currentItem.article} ${currentItem.french}`
-                            : currentItem.french
-                        )
-                      }
-                      className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-200 rounded text-slate-800 inline-flex items-center gap-1"
+                      onClick={() => speakFrench(formatFrenchDisplay(currentItem))}
+                      className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-200 rounded text-slate-800 inline-flex items-center gap-1 shrink-0"
                     >
                       <Volume2 className="w-3.5 h-3.5" />
                       <span>Hören</span>
                     </button>
                   </div>
+                  {writeFeedback.reasonDe && (
+                    <p className="text-xs font-medium text-amber-900">
+                      {writeFeedback.reasonDe}
+                    </p>
+                  )}
                   <p className="text-xs opacity-90">
                     Beispiel: {currentItem.exampleFr} ({currentItem.exampleDe})
                   </p>
@@ -541,7 +874,7 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {!writeFeedback ? (
                     <>
                       <button
@@ -559,14 +892,23 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
                         <Eye className="w-4 h-4" />
                         <span>Tipp</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={handleGiveUpCard}
+                        className="px-3 py-2.5 text-slate-500 hover:text-slate-800 text-xs font-medium inline-flex items-center gap-1"
+                      >
+                        <HelpCircle className="w-3.5 h-3.5" />
+                        <span>Lösung zeigen</span>
+                      </button>
                     </>
                   ) : (
                     <button
+                      ref={nextBtnRef}
                       type="button"
                       onClick={handleNextCard}
-                      className="px-5 py-2.5 bg-blue-700 text-white text-sm font-semibold rounded-lg hover:bg-blue-800 transition-colors"
+                      className="px-5 py-2.5 bg-blue-700 text-white text-sm font-semibold rounded-lg hover:bg-blue-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                     >
-                      Nächste Vokabel
+                      Nächste Vokabel (Enter)
                     </button>
                   )}
                 </div>
@@ -596,12 +938,12 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
           {/* Study Helper Sidebar */}
           <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <h2 className="font-display text-base font-bold text-slate-900">
-              Tipps für Cornelsen À plus! 1
+              Lernregeln & halbe Fehler
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">
               {mode === 'de_to_fr'
-                ? 'Nutze für Sonderzeichen wie é, è, ç oder œ einfach die Buttons unter dem Eingabefeld. Akzente entscheiden im Französischen oft über die Bedeutung!'
-                : 'Im Modus Französisch → Deutsch reicht die Kernbedeutung (z. B. „Heft“ oder „ein Heft“). Höre dir jedes Wort laut an, damit du stumme Endbuchstaben erkennst.'}
+                ? 'Kleine Flüchtigkeitsfehler wie fehlende Akzente (é, è, à, ç) oder Groß-/Kleinschreibung zählen nur als halber Fehler (+7 XP)!'
+                : 'Achte im Deutschen auf Großschreibung bei Nomen (z. B. Heft statt heft) — sonst zählt es als halber Fehler.'}
             </p>
             <div className="border-t border-slate-100 pt-3 space-y-2 text-xs text-slate-600">
               <p>
@@ -610,12 +952,16 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
                   className={
                     progress.masteredVocabIds.includes(currentItem.id)
                       ? 'text-emerald-700'
-                      : 'text-slate-800'
+                      : progress.halfMistakeVocabIds.includes(currentItem.id)
+                        ? 'text-amber-700'
+                        : 'text-slate-800'
                   }
                 >
                   {progress.masteredVocabIds.includes(currentItem.id)
                     ? 'Sicher eingetippt'
-                    : 'Noch offen'}
+                    : progress.halfMistakeVocabIds.includes(currentItem.id)
+                      ? 'Halber Fehler (nochmal üben)'
+                      : 'Noch offen'}
                 </strong>
               </p>
               <button
@@ -646,7 +992,7 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-center space-y-2">
                 <p className="text-xs text-slate-500">Welcher Artikel gehört zu diesem Nomen?</p>
                 <p className="font-display text-3xl font-bold text-slate-900">
-                  ___ {currentNoun.french}
+                  ___ {currentNoun.french.replace(/^(le |la |les |un |une |des |l'|l’)/i, '')}
                 </p>
                 <p className="text-sm text-slate-600">({currentNoun.german})</p>
               </div>
@@ -695,8 +1041,8 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
                 >
                   <p className="text-sm font-semibold">
                     {sorterFeedback.correct
-                      ? `Richtig! ${currentNoun.article ?? ''} ${currentNoun.french} (+10 XP)`
-                      : `Richtig ist: ${currentNoun.article ?? ''} ${currentNoun.french} (${GENDER_LABEL[currentNoun.gender]})`}
+                      ? `Richtig! ${formatFrenchDisplay(currentNoun)} (+10 XP)`
+                      : `Richtig ist: ${formatFrenchDisplay(currentNoun)} (${GENDER_LABEL[currentNoun.gender]})`}
                   </p>
                   <button
                     type="button"
@@ -712,7 +1058,7 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
               )}
             </>
           ) : (
-            <p className="text-sm text-slate-600">Keine Nomen in dieser Lektion.</p>
+            <p className="text-sm text-slate-600">Keine Nomen in dieser Auswahl.</p>
           )}
         </div>
       ) : mode === 'memory' ? (
@@ -801,21 +1147,18 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredItems.map((item) => {
                   const mastered = progress.masteredVocabIds.includes(item.id);
-                  const fullFr = item.article
-                    ? `${item.article} ${item.french}`
-                    : item.french;
+                  const half = progress.halfMistakeVocabIds.includes(item.id);
+                  const fullFr = formatFrenchDisplay(item);
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/70">
                       <td className="py-3.5 px-4 align-top">
-                        <p className="font-semibold text-slate-900">
-                          {item.article && (
-                            <span className="text-blue-700 mr-1.5">{item.article}</span>
-                          )}
-                          {item.french}
-                        </p>
+                        <p className="font-semibold text-slate-900">{fullFr}</p>
                         <p className="text-xs font-mono text-slate-500 mt-0.5">
                           {item.phoneticHint}
                         </p>
+                        {item.subsection && (
+                          <p className="text-[11px] text-slate-400 mt-0.5">{item.subsection}</p>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 align-top text-slate-700">
                         <p>{item.german}</p>
@@ -829,10 +1172,14 @@ export const VocabTrainer: React.FC<VocabTrainerProps> = ({
                         <div className="inline-flex items-center gap-2">
                           <span
                             className={`text-xs font-medium ${
-                              mastered ? 'text-emerald-700' : 'text-slate-400'
+                              mastered
+                                ? 'text-emerald-700'
+                                : half
+                                  ? 'text-amber-700'
+                                  : 'text-slate-400'
                             }`}
                           >
-                            {mastered ? 'Sicher' : 'Offen'}
+                            {mastered ? 'Sicher' : half ? 'Halber Fehler' : 'Offen'}
                           </span>
                           <button
                             type="button"

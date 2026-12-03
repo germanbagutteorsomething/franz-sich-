@@ -14,6 +14,7 @@ export type GenderCode = 'm' | 'f' | 'pl' | 'v' | 'expr';
 export interface VocabItem {
   id: string;
   unitId: string;
+  subsection?: string;
   french: string;
   article?: string;
   german: string;
@@ -226,6 +227,7 @@ export interface LearningProgress {
   dailyMissionCompletedDate: string | null;
   completedLessonIds: string[];
   masteredVocabIds: string[];
+  halfMistakeVocabIds: string[];
   practicedVocabIds: string[];
   verbCorrectCount: Record<string, number>;
   grammarBestScores: Record<string, number>;

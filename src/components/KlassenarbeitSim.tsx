@@ -1,9 +1,14 @@
-import React, {useState} from 'react';
-import {Award, Check, ClipboardCheck, Volume2, X} from 'lucide-react';
+import React, {useRef, useState} from 'react';
+import {AlertCircle, Award, Check, ClipboardCheck, Volume2, X} from 'lucide-react';
 import {KLASSENARBEIT_EXAMS} from '../data/curriculum';
 import {LearningProgress} from '../types/learning';
-import {normalizeFrenchAnswer, speakFrench} from '../utils/speech';
-import {AccentBar} from './AccentBar';
+import {
+  playCorrectSound,
+  playHalfMistakeSound,
+  playWrongSound,
+} from '../utils/sounds';
+import {evaluateFrenchAnswer, speakFrench} from '../utils/speech';
+import {AccentBar, insertCharAtCursor} from './AccentBar';
 
 interface KlassenarbeitSimProps {
   progress: LearningProgress;
@@ -34,6 +39,8 @@ export const KlassenarbeitSim: React.FC<KlassenarbeitSimProps> = ({
     maxPoints: number;
     pct: number;
   } | null>(null);
+
+  const grammarInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const exam =
     KLASSENARBEIT_EXAMS.find((e) => e.id === selectedExamId) ?? KLASSENARBEIT_EXAMS[0];
@@ -70,12 +77,12 @@ export const KlassenarbeitSim: React.FC<KlassenarbeitSimProps> = ({
       if (readingAnswers[q.id] === q.answer) points += 1;
     }
     for (const g of exam.grammarItems) {
-      const userNorm = normalizeFrenchAnswer(grammarAnswers[g.id] ?? '');
-      const valid = [
-        normalizeFrenchAnswer(g.answer),
-        ...(g.acceptableAnswers ?? []).map(normalizeFrenchAnswer),
-      ];
-      if (valid.includes(userNorm)) points += 1;
+      const evalRes = evaluateFrenchAnswer(grammarAnswers[g.id] ?? '', [
+        g.answer,
+        ...(g.acceptableAnswers ?? []),
+      ]);
+      if (evalRes.status === 'correct') points += 1;
+      else if (evalRes.status === 'half') points += 0.5;
     }
     if (wordCount >= 12) {
       exam.writingChecklistDe.forEach((_, idx) => {
@@ -84,8 +91,16 @@ export const KlassenarbeitSim: React.FC<KlassenarbeitSimProps> = ({
     }
 
     const pct = Math.round((points / maxPoints) * 100);
+    if (pct >= 75) {
+      playCorrectSound();
+    } else if (pct >= 45) {
+      playHalfMistakeSound();
+    } else {
+      playWrongSound();
+    }
+
     setSubmittedScore({points, maxPoints, pct});
-    onCompleteExam(exam.id, pct, Math.max(20, points * 8));
+    onCompleteExam(exam.id, pct, Math.max(20, Math.round(points * 8)));
   };
 
   return (
@@ -254,22 +269,27 @@ export const KlassenarbeitSim: React.FC<KlassenarbeitSimProps> = ({
           disabled={submittedScore !== null || !activeGrammarInputId}
           onInsert={(char) => {
             if (!activeGrammarInputId) return;
-            setGrammarAnswers((prev) => ({
-              ...prev,
-              [activeGrammarInputId]: (prev[activeGrammarInputId] ?? '') + char,
-            }));
+            const el = grammarInputRefs.current[activeGrammarInputId];
+            const cur = grammarAnswers[activeGrammarInputId] ?? '';
+            insertCharAtCursor(el, cur, char, (nextVal) => {
+              setGrammarAnswers((prev) => ({
+                ...prev,
+                [activeGrammarInputId]: nextVal,
+              }));
+            });
           }}
         />
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {exam.grammarItems.map((g, idx) => {
             const userVal = grammarAnswers[g.id] ?? '';
-            const isCorrect =
-              submittedScore !== null &&
-              [
-                normalizeFrenchAnswer(g.answer),
-                ...(g.acceptableAnswers ?? []).map(normalizeFrenchAnswer),
-              ].includes(normalizeFrenchAnswer(userVal));
+            const evalRes =
+              submittedScore !== null
+                ? evaluateFrenchAnswer(userVal, [
+                    g.answer,
+                    ...(g.acceptableAnswers ?? []),
+                  ])
+                : null;
 
             return (
               <div key={g.id} className="border border-slate-200 rounded-lg p-4 space-y-2.5">
@@ -278,6 +298,9 @@ export const KlassenarbeitSim: React.FC<KlassenarbeitSimProps> = ({
                 </p>
                 <p className="text-sm font-semibold text-slate-900">{g.sentenceFr}</p>
                 <input
+                  ref={(el) => {
+                    grammarInputRefs.current[g.id] = el;
+                  }}
                   type="text"
                   value={userVal}
                   disabled={submittedScore !== null}
@@ -288,19 +311,30 @@ export const KlassenarbeitSim: React.FC<KlassenarbeitSimProps> = ({
                   placeholder="Lösung eintippen..."
                   className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-blue-600 focus:bg-white"
                 />
-                {submittedScore && (
+                {evalRes && (
                   <p
                     className={`text-xs font-medium flex items-start gap-1.5 ${
-                      isCorrect ? 'text-emerald-700' : 'text-rose-700'
+                      evalRes.status === 'correct'
+                        ? 'text-emerald-700'
+                        : evalRes.status === 'half'
+                          ? 'text-amber-800'
+                          : 'text-rose-700'
                     }`}
                   >
-                    {isCorrect ? (
+                    {evalRes.status === 'correct' ? (
                       <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                    ) : evalRes.status === 'half' ? (
+                      <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                     ) : (
                       <X className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                     )}
                     <span>
-                      {isCorrect ? 'Richtig!' : `Lösung: ${g.answer}.`} {g.explanationDe}
+                      {evalRes.status === 'correct'
+                        ? 'Richtig!'
+                        : evalRes.status === 'half'
+                          ? `Halber Fehler (${g.answer}): ${evalRes.reasonDe ?? ''} `
+                          : `Lösung: ${g.answer}. `}
+                      {g.explanationDe}
                     </span>
                   </p>
                 )}
@@ -403,7 +437,7 @@ export const KlassenarbeitSim: React.FC<KlassenarbeitSimProps> = ({
                   {getGermanGradeLabel(submittedScore.pct)}
                 </p>
                 <p className="text-xs text-slate-600">
-                  Du hast +{Math.max(20, submittedScore.points * 8)} XP gesammelt! Oben siehst du zu jeder Aufgabe die Lösung.
+                  Du hast +{Math.max(20, Math.round(submittedScore.points * 8))} XP gesammelt! Oben siehst du zu jeder Aufgabe die Lösung.
                 </p>
               </div>
             </div>

@@ -15,6 +15,7 @@ import {
   SAMPLE_FAMILY_MOREAU,
 } from '../data/curriculum';
 import {CustomFamilyMember, LearningProgress} from '../types/learning';
+import {playCorrectSound, playWrongSound} from '../utils/sounds';
 import {speakFrench} from '../utils/speech';
 
 interface FamilyStudioProps {
@@ -225,10 +226,12 @@ export const FamilyStudio: React.FC<FamilyStudioProps> = ({
     const built = builtWords.join(' ');
     const target = activePuzzle.correctTokens.join(' ');
     if (built === target) {
+      playCorrectSound();
       setPuzzleResult('correct');
       onPuzzleSolved(activePuzzle.id);
       speakFrench(target);
     } else {
+      playWrongSound();
       setPuzzleResult('wrong');
     }
   };

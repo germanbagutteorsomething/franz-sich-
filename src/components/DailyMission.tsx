@@ -1,6 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import {ArrowLeft, Check, Trophy, Volume2, X} from 'lucide-react';
 import {GRAMMAR_TOPICS, VERB_ENTRIES, VOCAB_ITEMS} from '../data/curriculum';
+import {playCorrectSound, playWrongSound} from '../utils/sounds';
 import {speakFrench} from '../utils/speech';
 
 interface DailyMissionProps {
@@ -104,7 +105,10 @@ export const DailyMission: React.FC<DailyMissionProps> = ({
     if (selected || !current) return;
     setSelected(option);
     if (option === current.answer) {
+      playCorrectSound();
       setCorrectCount((prev) => prev + 1);
+    } else {
+      playWrongSound();
     }
   };
 

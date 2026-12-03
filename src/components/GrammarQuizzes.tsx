@@ -1,8 +1,18 @@
-import React, {useMemo, useState} from 'react';
-import {Check, RefreshCw, Volume2, X} from 'lucide-react';
+import React, {useMemo, useRef, useState} from 'react';
+import {AlertCircle, Check, RefreshCw, Volume2, X} from 'lucide-react';
 import {GRAMMAR_TOPICS} from '../data/curriculum';
 import {GrammarTopic, LearningProgress} from '../types/learning';
-import {normalizeFrenchAnswer, speakFrench} from '../utils/speech';
+import {
+  playCorrectSound,
+  playHalfMistakeSound,
+  playWrongSound,
+} from '../utils/sounds';
+import {
+  AnswerStatus,
+  evaluateFrenchAnswer,
+  normalizeFrenchAnswer,
+  speakFrench,
+} from '../utils/speech';
 import {AccentBar} from './AccentBar';
 
 interface GrammarQuizzesProps {
@@ -22,11 +32,13 @@ export const GrammarQuizzes: React.FC<GrammarQuizzesProps> = ({
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [typedInput, setTypedInput] = useState('');
   const [answered, setAnswered] = useState<{
-    correct: boolean;
+    status: AnswerStatus;
     expected: string;
+    reasonDe?: string;
   } | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
   const [finishedScore, setFinishedScore] = useState<number | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const topic: GrammarTopic = useMemo(
     () =>
@@ -54,17 +66,37 @@ export const GrammarQuizzes: React.FC<GrammarQuizzesProps> = ({
   const handleCheckAnswer = (userValue: string) => {
     if (!activeQuestion || answered) return;
 
-    const normalizedUser = normalizeFrenchAnswer(userValue);
     const acceptable = [
-      normalizeFrenchAnswer(activeQuestion.answer),
-      ...(activeQuestion.acceptableAnswers ?? []).map(normalizeFrenchAnswer),
+      activeQuestion.answer,
+      ...(activeQuestion.acceptableAnswers ?? []),
     ];
 
-    const isCorrect = acceptable.includes(normalizedUser);
-    if (isCorrect) {
-      setCorrectCount((prev) => prev + 1);
+    let status: AnswerStatus;
+    let reasonDe: string | undefined;
+
+    if (activeQuestion.type === 'choice') {
+      const normalizedUser = normalizeFrenchAnswer(userValue);
+      const isMatch = acceptable.some(
+        (ans) => normalizeFrenchAnswer(ans) === normalizedUser
+      );
+      status = isMatch ? 'correct' : 'wrong';
+    } else {
+      const evaluation = evaluateFrenchAnswer(userValue, acceptable);
+      status = evaluation.status;
+      reasonDe = evaluation.reasonDe;
     }
-    setAnswered({correct: isCorrect, expected: activeQuestion.answer});
+
+    if (status === 'correct') {
+      playCorrectSound();
+      setCorrectCount((prev) => prev + 1);
+    } else if (status === 'half') {
+      playHalfMistakeSound();
+      setCorrectCount((prev) => prev + 0.5);
+    } else {
+      playWrongSound();
+    }
+
+    setAnswered({status, expected: activeQuestion.answer, reasonDe});
   };
 
   const handleNextQuestion = () => {
@@ -76,7 +108,7 @@ export const GrammarQuizzes: React.FC<GrammarQuizzesProps> = ({
     } else {
       const scorePct = Math.round((correctCount / topic.questions.length) * 100);
       setFinishedScore(scorePct);
-      const xp = Math.max(10, correctCount * 12);
+      const xp = Math.max(10, Math.round(correctCount * 12));
       onCompleteQuiz(topic.id, scorePct, xp);
     }
   };
@@ -307,6 +339,7 @@ export const GrammarQuizzes: React.FC<GrammarQuizzesProps> = ({
                   className="space-y-4"
                 >
                   <input
+                    ref={inputRef}
                     type="text"
                     value={typedInput}
                     onChange={(e) => setTypedInput(e.target.value)}
@@ -316,6 +349,9 @@ export const GrammarQuizzes: React.FC<GrammarQuizzesProps> = ({
                   />
                   <AccentBar
                     disabled={answered !== null}
+                    inputRef={inputRef}
+                    currentValue={typedInput}
+                    onChangeValue={setTypedInput}
                     onInsert={(c) => setTypedInput((prev) => prev + c)}
                   />
                   {!answered && (
@@ -333,16 +369,26 @@ export const GrammarQuizzes: React.FC<GrammarQuizzesProps> = ({
               {answered && (
                 <div
                   className={`p-4 rounded-xl border space-y-2 ${
-                    answered.correct
+                    answered.status === 'correct'
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                      : answered.status === 'half'
+                        ? 'bg-amber-50 border-amber-300 text-amber-950'
+                        : 'bg-rose-50 border-rose-200 text-rose-900'
                   }`}
                 >
                   <p className="text-sm font-semibold flex items-center gap-1.5">
-                    {answered.correct ? (
+                    {answered.status === 'correct' ? (
                       <>
                         <Check className="w-4 h-4" />
                         <span>Richtig!</span>
+                      </>
+                    ) : answered.status === 'half' ? (
+                      <>
+                        <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>
+                          Halber Fehler – gemeint &amp; richtig geschrieben:{' '}
+                          <strong>{answered.expected}</strong>
+                        </span>
                       </>
                     ) : (
                       <>
@@ -351,6 +397,11 @@ export const GrammarQuizzes: React.FC<GrammarQuizzesProps> = ({
                       </>
                     )}
                   </p>
+                  {answered.reasonDe && (
+                    <p className="text-xs font-medium text-amber-900">
+                      {answered.reasonDe}
+                    </p>
+                  )}
                   <p className="text-xs leading-relaxed">{activeQuestion.explanationDe}</p>
                   <div className="pt-2">
                     <button

@@ -1,5 +1,6 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Award,
@@ -11,7 +12,17 @@ import {
 } from 'lucide-react';
 import {CURRICULUM_UNITS} from '../data/curriculum';
 import {LessonDefinition} from '../types/learning';
-import {normalizeFrenchAnswer, speakFrench} from '../utils/speech';
+import {
+  playCorrectSound,
+  playHalfMistakeSound,
+  playWrongSound,
+} from '../utils/sounds';
+import {
+  AnswerStatus,
+  evaluateFrenchAnswer,
+  normalizeFrenchAnswer,
+  speakFrench,
+} from '../utils/speech';
 import {AccentBar} from './AccentBar';
 
 interface LessonPlayerProps {
@@ -41,10 +52,12 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [typedAnswer, setTypedAnswer] = useState('');
   const [taskFeedback, setTaskFeedback] = useState<{
-    correct: boolean;
+    status: AnswerStatus;
     expected: string;
+    reasonDe?: string;
   } | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const unit = CURRICULUM_UNITS.find((u) => u.id === lesson.unitId);
   const currentTask = lesson.tasks[taskIndex];
@@ -56,17 +69,39 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
 
   const handleCheckTask = (value: string) => {
     if (!currentTask || taskFeedback) return;
-    const normUser = normalizeFrenchAnswer(value);
     const validAnswers = [
-      normalizeFrenchAnswer(currentTask.answer),
-      ...(currentTask.acceptableAnswers ?? []).map(normalizeFrenchAnswer),
+      currentTask.answer,
+      ...(currentTask.acceptableAnswers ?? []),
     ];
-    const isCorrect = validAnswers.includes(normUser);
-    if (isCorrect) {
+
+    let status: AnswerStatus;
+    let reasonDe: string | undefined;
+
+    if (currentTask.type === 'choice') {
+      const normUser = normalizeFrenchAnswer(value);
+      const isMatch = validAnswers.some(
+        (ans) => normalizeFrenchAnswer(ans) === normUser
+      );
+      status = isMatch ? 'correct' : 'wrong';
+    } else {
+      const evaluation = evaluateFrenchAnswer(value, validAnswers);
+      status = evaluation.status;
+      reasonDe = evaluation.reasonDe;
+    }
+
+    if (status === 'correct') {
+      playCorrectSound();
       setCorrectCount((prev) => prev + 1);
       speakFrench(currentTask.answer);
+    } else if (status === 'half') {
+      playHalfMistakeSound();
+      setCorrectCount((prev) => prev + 0.5);
+      speakFrench(currentTask.answer);
+    } else {
+      playWrongSound();
     }
-    setTaskFeedback({correct: isCorrect, expected: currentTask.answer});
+
+    setTaskFeedback({status, expected: currentTask.answer, reasonDe});
   };
 
   const handleNextTask = () => {
@@ -77,7 +112,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
       setTaskFeedback(null);
     } else {
       setStep('done');
-      const xp = alreadyCompleted ? 15 : 35 + correctCount * 5;
+      const xp = alreadyCompleted ? 15 : Math.round(35 + correctCount * 5);
       onCompleteLesson(lesson.id, xp);
     }
   };
@@ -347,6 +382,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
               className="space-y-4"
             >
               <input
+                ref={inputRef}
                 type="text"
                 value={typedAnswer}
                 disabled={taskFeedback !== null}
@@ -357,6 +393,9 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
               />
               <AccentBar
                 disabled={taskFeedback !== null}
+                inputRef={inputRef}
+                currentValue={typedAnswer}
+                onChangeValue={setTypedAnswer}
                 onInsert={(c) => setTypedAnswer((prev) => prev + c)}
               />
               {!taskFeedback && (
@@ -374,16 +413,26 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
           {taskFeedback && (
             <div
               className={`p-4 rounded-xl border space-y-2 ${
-                taskFeedback.correct
+                taskFeedback.status === 'correct'
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  : 'bg-rose-50 border-rose-200 text-rose-900'
+                  : taskFeedback.status === 'half'
+                    ? 'bg-amber-50 border-amber-300 text-amber-950'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
               }`}
             >
               <p className="text-sm font-semibold flex items-center gap-1.5">
-                {taskFeedback.correct ? (
+                {taskFeedback.status === 'correct' ? (
                   <>
                     <Check className="w-4 h-4" />
                     <span>Richtig!</span>
+                  </>
+                ) : taskFeedback.status === 'half' ? (
+                  <>
+                    <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>
+                      Halber Fehler – gemeint &amp; richtig geschrieben:{' '}
+                      <strong>{taskFeedback.expected}</strong>
+                    </span>
                   </>
                 ) : (
                   <>
@@ -392,6 +441,11 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                   </>
                 )}
               </p>
+              {taskFeedback.reasonDe && (
+                <p className="text-xs font-medium text-amber-900">
+                  {taskFeedback.reasonDe}
+                </p>
+              )}
               <p className="text-xs leading-relaxed">{currentTask.explanationDe}</p>
               <div className="pt-2">
                 <button
@@ -423,7 +477,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
               Du hast <strong>{correctCount}</strong> von{' '}
               <strong>{lesson.tasks.length}</strong> Übungen richtig gelöst und{' '}
               <strong className="text-blue-700">
-                +{alreadyCompleted ? 15 : 35 + correctCount * 5} XP
+                +{alreadyCompleted ? 15 : Math.round(35 + correctCount * 5)} XP
               </strong>{' '}
               gesammelt.
             </p>

@@ -5,6 +5,7 @@ import {GrammarHub} from './components/GrammarHub';
 import {Header} from './components/Header';
 import {KlassenarbeitSim} from './components/KlassenarbeitSim';
 import {LessonPlayer} from './components/LessonPlayer';
+import {OfflineIndicator} from './components/OfflineIndicator';
 import {OverviewDashboard} from './components/OverviewDashboard';
 import {VocabTrainer} from './components/VocabTrainer';
 import {LESSONS} from './data/lessons';
@@ -17,6 +18,7 @@ import {
   NavSection,
   TimetableData,
 } from './types/learning';
+import {AnswerStatus} from './utils/speech';
 import {
   DEFAULT_CUSTOM_FAMILY,
   DEFAULT_TIMETABLE,
@@ -92,21 +94,30 @@ export default function App() {
     });
   };
 
-  const handleMarkVocab = (vocabId: string, mastered: boolean, xpEarned: number) => {
+  const handleMarkVocab = (vocabId: string, status: AnswerStatus, xpEarned: number) => {
     updateProgress((prev) => {
       const practiced = new Set(prev.practicedVocabIds);
       practiced.add(vocabId);
       const masteredSet = new Set(prev.masteredVocabIds);
-      if (mastered) {
+      const halfSet = new Set(prev.halfMistakeVocabIds);
+
+      if (status === 'correct') {
         masteredSet.add(vocabId);
+        halfSet.delete(vocabId);
+      } else if (status === 'half') {
+        masteredSet.delete(vocabId);
+        halfSet.add(vocabId);
       } else {
         masteredSet.delete(vocabId);
+        halfSet.delete(vocabId);
       }
+
       return {
         ...prev,
         xp: prev.xp + xpEarned,
         practicedVocabIds: Array.from(practiced),
         masteredVocabIds: Array.from(masteredSet),
+        halfMistakeVocabIds: Array.from(halfSet),
       };
     });
   };
@@ -355,9 +366,11 @@ export default function App() {
           <p>
             Atelier Français 7 · Lehrplan-orientiertes Übungsportal für Klasse 7 Gymnasium NRW (Cornelsen À plus! 1).
           </p>
-          <p>Lernstand lokal gespeichert & exportierbar · Bereit für GitHub Pages</p>
+          <p>Offline-fähig (PWA) · Lernstand lokal gespeichert &amp; exportierbar</p>
         </div>
       </footer>
+
+      <OfflineIndicator />
     </div>
   );
 }

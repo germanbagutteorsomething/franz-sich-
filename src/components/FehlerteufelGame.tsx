@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {AlertTriangle, Check, RefreshCw, Volume2, X} from 'lucide-react';
 import {FEHLERTEUFEL_ITEMS} from '../data/curriculum';
 import {LearningProgress} from '../types/learning';
+import {playCorrectSound, playWrongSound} from '../utils/sounds';
 import {speakFrench} from '../utils/speech';
 
 interface FehlerteufelGameProps {
@@ -22,8 +23,11 @@ export const FehlerteufelGame: React.FC<FehlerteufelGameProps> = ({
     if (chosen) return;
     setChosen(option);
     if (option === item.correctSentenceFr) {
+      playCorrectSound();
       onSolved(item.id, 15);
       speakFrench(item.correctSentenceFr);
+    } else {
+      playWrongSound();
     }
   };
 

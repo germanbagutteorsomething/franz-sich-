@@ -1,6 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import {Check, Clock, RefreshCw, Volume2, X} from 'lucide-react';
 import {TimetableData} from '../types/learning';
+import {playCorrectSound, playWrongSound} from '../utils/sounds';
 import {speakFrench} from '../utils/speech';
 
 interface ClockAndScheduleProps {
@@ -378,8 +379,11 @@ export const ClockAndSchedule: React.FC<ClockAndScheduleProps> = ({
                       onClick={() => {
                         setQuizPicked(opt);
                         if (opt === quizItem.answer) {
+                          playCorrectSound();
                           onBonusXp(12);
                           speakFrench(opt);
+                        } else {
+                          playWrongSound();
                         }
                       }}
                       className={`p-3.5 text-left text-sm border rounded-xl transition-colors ${cls}`}

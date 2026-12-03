@@ -18,22 +18,22 @@ export const CheatSheets: React.FC<CheatSheetsProps> = ({initialUnitId}) => {
   const unit = CURRICULUM_UNITS.find((u) => u.id === unitId) ?? CURRICULUM_UNITS[0];
   const unitWords = VOCAB_ITEMS.filter((v) => v.unitId === unit.id);
 
-  const unitGrammar = GRAMMAR_TOPICS.filter((_, idx) => {
-    if (unit.id === 'u1') return idx === 0;
-    if (unit.id === 'u2') return idx === 0 || idx === 3;
-    if (unit.id === 'u3') return idx === 1 || idx === 2;
-    if (unit.id === 'u4') return idx === 2 || idx === 4;
-    if (unit.id === 'u5') return idx === 3 || idx === 5;
-    return idx === 4 || idx === 5;
+  const unitGrammar = GRAMMAR_TOPICS.filter((topic) => {
+    if (unit.id === 'cpart') return topic.id === 'g-articles';
+    if (unit.id === 'u1') return topic.id === 'g-articles' || topic.id === 'g-prepositions';
+    if (unit.id === 'u2') return topic.id === 'g-possessives' || topic.id === 'g-articles';
+    if (unit.id === 'u3') return topic.id === 'g-prepositions' || topic.id === 'g-questions';
+    if (unit.id === 'u4') return topic.id === 'g-negation' || topic.id === 'g-questions';
+    return topic.id === 'g-questions' || topic.id === 'g-futur-proche';
   });
 
   const unitVerbs = VERB_ENTRIES.filter((v) => {
-    if (unit.id === 'u1') return v.id === 'verb-etre';
-    if (unit.id === 'u2') return v.id === 'verb-aller';
-    if (unit.id === 'u3') return v.id === 'verb-avoir' || v.id === 'verb-etre';
-    if (unit.id === 'u4') return v.id === 'verb-parler' || v.id === 'verb-aimer';
-    if (unit.id === 'u5') return v.id === 'verb-faire' || v.id === 'verb-aller';
-    return v.id === 'verb-faire' || v.id === 'verb-aimer';
+    if (unit.id === 'cpart') return v.id === 'verb-etre';
+    if (unit.id === 'u1') return v.id === 'verb-etre' || v.id === 'verb-aller';
+    if (unit.id === 'u2') return v.id === 'verb-avoir' || v.id === 'verb-etre';
+    if (unit.id === 'u3') return v.id === 'verb-faire' || v.id === 'verb-aimer';
+    if (unit.id === 'u4') return v.id === 'verb-parler' || v.id === 'verb-aller';
+    return v.id === 'verb-faire' || v.id === 'verb-aller';
   });
 
   return (
@@ -136,7 +136,7 @@ export const CheatSheets: React.FC<CheatSheetsProps> = ({initialUnitId}) => {
         {/* Core Vocabulary */}
         <section className="space-y-3">
           <h3 className="font-display text-base font-bold text-slate-900">
-            3. Kernvokabeln zum Wiederholen
+            3. Kernvokabeln zum Wiederholen ({unitWords.length})
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {unitWords.map((word) => {
@@ -146,10 +146,15 @@ export const CheatSheets: React.FC<CheatSheetsProps> = ({initialUnitId}) => {
                   key={word.id}
                   className="flex items-center justify-between gap-2 px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <span className="font-semibold text-slate-900">{fr}</span>
                     <span className="text-slate-400 mx-2">–</span>
                     <span className="text-slate-700">{word.german}</span>
+                    {word.subsection && (
+                      <span className="ml-2 text-[10px] font-mono text-slate-400">
+                        ({word.subsection})
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"

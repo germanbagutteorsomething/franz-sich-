@@ -1,8 +1,13 @@
-import React, {useState} from 'react';
-import {Check, Eye, EyeOff, Volume2, X} from 'lucide-react';
+import React, {useRef, useState} from 'react';
+import {AlertCircle, Check, Eye, EyeOff, Volume2, X} from 'lucide-react';
 import {LISTENING_PASSAGES} from '../data/curriculum';
 import {LearningProgress} from '../types/learning';
-import {normalizeFrenchAnswer, speakFrench} from '../utils/speech';
+import {
+  playCorrectSound,
+  playHalfMistakeSound,
+  playWrongSound,
+} from '../utils/sounds';
+import {evaluateFrenchAnswer, speakFrench} from '../utils/speech';
 import {AccentBar} from './AccentBar';
 
 interface ListeningDictationProps {
@@ -19,6 +24,7 @@ export const ListeningDictation: React.FC<ListeningDictationProps> = ({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [dicteeInput, setDicteeInput] = useState('');
   const [checked, setChecked] = useState(false);
+  const dicteeRef = useRef<HTMLInputElement | null>(null);
 
   const passage =
     LISTENING_PASSAGES.find((p) => p.id === selectedId) ?? LISTENING_PASSAGES[0];
@@ -34,6 +40,8 @@ export const ListeningDictation: React.FC<ListeningDictationProps> = ({
   const allQuestionsAnswered = passage.questions.every((q) => Boolean(answers[q.id]));
   const canSubmit = allQuestionsAnswered && dicteeInput.trim().length > 0;
 
+  const dicteeEvaluation = evaluateFrenchAnswer(dicteeInput, [passage.dicteeAnswer]);
+
   const handleEvaluate = () => {
     if (!canSubmit || checked) return;
     setChecked(true);
@@ -41,17 +49,31 @@ export const ListeningDictation: React.FC<ListeningDictationProps> = ({
     const correctQ = passage.questions.filter(
       (q) => answers[q.id] === q.answer
     ).length;
-    const dicteeOk =
-      normalizeFrenchAnswer(dicteeInput) ===
-      normalizeFrenchAnswer(passage.dicteeAnswer);
 
-    const xp = correctQ * 10 + (dicteeOk ? 20 : 5);
+    const dicteeXp =
+      dicteeEvaluation.status === 'correct'
+        ? 20
+        : dicteeEvaluation.status === 'half'
+          ? 12
+          : 5;
+
+    if (
+      correctQ === passage.questions.length &&
+      dicteeEvaluation.status === 'correct'
+    ) {
+      playCorrectSound();
+    } else if (
+      correctQ === 0 &&
+      dicteeEvaluation.status === 'wrong'
+    ) {
+      playWrongSound();
+    } else {
+      playHalfMistakeSound();
+    }
+
+    const xp = correctQ * 10 + dicteeXp;
     onCompletePassage(passage.id, xp);
   };
-
-  const dicteeIsCorrect =
-    normalizeFrenchAnswer(dicteeInput) ===
-    normalizeFrenchAnswer(passage.dicteeAnswer);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -205,6 +227,7 @@ export const ListeningDictation: React.FC<ListeningDictationProps> = ({
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center gap-2 text-base font-medium text-slate-900">
             <span>{passage.dicteeSentenceBefore}</span>
             <input
+              ref={dicteeRef}
               type="text"
               value={dicteeInput}
               onChange={(e) => setDicteeInput(e.target.value)}
@@ -217,22 +240,39 @@ export const ListeningDictation: React.FC<ListeningDictationProps> = ({
 
           <AccentBar
             disabled={checked}
+            inputRef={dicteeRef}
+            currentValue={dicteeInput}
+            onChangeValue={setDicteeInput}
             onInsert={(c) => setDicteeInput((prev) => prev + c)}
           />
 
           {checked && (
             <div
-              className={`p-4 rounded-xl border text-sm ${
-                dicteeIsCorrect
+              className={`p-4 rounded-xl border text-sm space-y-1 ${
+                dicteeEvaluation.status === 'correct'
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  : 'bg-rose-50 border-rose-200 text-rose-900'
+                  : dicteeEvaluation.status === 'half'
+                    ? 'bg-amber-50 border-amber-300 text-amber-950'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
               }`}
             >
-              {dicteeIsCorrect ? (
+              {dicteeEvaluation.status === 'correct' ? (
                 <p className="font-semibold flex items-center gap-1.5">
                   <Check className="w-4 h-4" />
                   <span>Diktat perfekt geschrieben!</span>
                 </p>
+              ) : dicteeEvaluation.status === 'half' ? (
+                <>
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>
+                      Halber Fehler – richtig geschrieben: „{passage.dicteeAnswer}“
+                    </span>
+                  </p>
+                  {dicteeEvaluation.reasonDe && (
+                    <p className="text-xs text-amber-900">{dicteeEvaluation.reasonDe}</p>
+                  )}
+                </>
               ) : (
                 <p className="font-semibold flex items-center gap-1.5">
                   <X className="w-4 h-4" />

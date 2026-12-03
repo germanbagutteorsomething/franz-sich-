@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#1d4ed8"/>
+  <!-- Subtle tricolore accent bar at top -->
+  <rect x="136" y="88" width="80" height="18" rx="9" fill="#60a5fa"/>
+  <rect x="216" y="88" width="80" height="18" rx="2" fill="#ffffff"/>
+  <rect x="296" y="88" width="80" height="18" rx="9" fill="#f87171"/>
+  <!-- Open book emblem -->
+  <path d="M104 156c0-13.255 10.745-24 24-24h92c19.882 0 36 16.118 36 36v196c-16-14-36-20-60-20h-68c-13.255 0-24-10.745-24-24V156z" fill="#ffffff"/>
+  <path d="M408 156c0-13.255-10.745-24-24-24h-92c-19.882 0-36 16.118-36 36v196c16-14 36-20 60-20h68c13.255 0 24-10.745 24-24V156z" fill="#eff6ff"/>
+  <!-- Spine crease -->
+  <rect x="252" y="160" width="8" height="196" rx="4" fill="#93c5fd"/>
+  <!-- Text lines on left page -->
+  <rect x="136" y="182" width="84" height="16" rx="8" fill="#1d4ed8"/>
+  <rect x="136" y="220" width="70" height="14" rx="7" fill="#cbd5e1"/>
+  <rect x="136" y="254" width="80" height="14" rx="7" fill="#cbd5e1"/>
+  <rect x="136" y="288" width="56" height="14" rx="7" fill="#cbd5e1"/>
+  <!-- "7" badge & lines on right page -->
+  <path d="M296 184h80v18l-46 98h-24l44-94h-54v-22z" fill="#1d4ed8"/>
+  <circle cx="364" cy="288" r="14" fill="#ef4444"/>
+  <!-- Bottom subtitle bar -->
+  <rect x="168" y="400" width="176" height="20" rx="10" fill="#93c5fd" opacity="0.9"/>
+</svg>

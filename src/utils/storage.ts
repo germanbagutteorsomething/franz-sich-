@@ -30,6 +30,7 @@ export const DEFAULT_PROGRESS: LearningProgress = {
   dailyMissionCompletedDate: null,
   completedLessonIds: [],
   masteredVocabIds: [],
+  halfMistakeVocabIds: [],
   practicedVocabIds: [],
   verbCorrectCount: {},
   grammarBestScores: {},
@@ -166,11 +167,16 @@ export function loadProgress(): LearningProgress {
       streakDays = 1;
     }
 
+    const rawUnitId = typeof parsed.activeUnitId === 'string' ? parsed.activeUnitId : 'u1';
+    const validUnitIds = new Set(['cpart', 'u1', 'u2', 'u3', 'u4', 'u5']);
+    const normalizedUnitId = rawUnitId === 'u6' ? 'u5' : validUnitIds.has(rawUnitId) ? rawUnitId : 'u1';
+
     const merged: LearningProgress = {
       ...DEFAULT_PROGRESS,
       ...parsed,
-      activeUnitId: typeof parsed.activeUnitId === 'string' ? parsed.activeUnitId : 'u1',
+      activeUnitId: normalizedUnitId,
       completedLessonIds: Array.isArray(parsed.completedLessonIds) ? parsed.completedLessonIds : [],
+      halfMistakeVocabIds: Array.isArray(parsed.halfMistakeVocabIds) ? parsed.halfMistakeVocabIds : [],
       fehlerteufelSolvedIds: Array.isArray(parsed.fehlerteufelSolvedIds) ? parsed.fehlerteufelSolvedIds : [],
       listeningCompletedIds: Array.isArray(parsed.listeningCompletedIds) ? parsed.listeningCompletedIds : [],
       examBestScores: parsed.examBestScores ?? {},
@@ -267,15 +273,19 @@ export function parseLearningBackup(rawJson: string): BackupPayload | null {
     if (!parsed || typeof parsed !== 'object' || !parsed.progress) {
       return null;
     }
+    const rawUnit = typeof parsed.progress.activeUnitId === 'string' ? parsed.progress.activeUnitId : 'u1';
+    const validUnits = new Set(['cpart', 'u1', 'u2', 'u3', 'u4', 'u5']);
+    const normalizedUnit = rawUnit === 'u6' ? 'u5' : validUnits.has(rawUnit) ? rawUnit : 'u1';
+
     const progress: LearningProgress = {
       ...DEFAULT_PROGRESS,
       ...parsed.progress,
-      activeUnitId:
-        typeof parsed.progress.activeUnitId === 'string'
-          ? parsed.progress.activeUnitId
-          : 'u1',
+      activeUnitId: normalizedUnit,
       completedLessonIds: Array.isArray(parsed.progress.completedLessonIds)
         ? parsed.progress.completedLessonIds
+        : [],
+      halfMistakeVocabIds: Array.isArray(parsed.progress.halfMistakeVocabIds)
+        ? parsed.progress.halfMistakeVocabIds
         : [],
       fehlerteufelSolvedIds: Array.isArray(parsed.progress.fehlerteufelSolvedIds)
         ? parsed.progress.fehlerteufelSolvedIds

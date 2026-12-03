@@ -73,6 +73,9 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   const unitVocabMastered = unitVocab.filter((v) =>
     progress.masteredVocabIds.includes(v.id)
   ).length;
+  const unitVocabHalf = unitVocab.filter((v) =>
+    progress.halfMistakeVocabIds.includes(v.id)
+  ).length;
   const unitLessonsDone = unitLessons.filter((l) =>
     progress.completedLessonIds.includes(l.id)
   ).length;
@@ -226,6 +229,9 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               <div className="text-xs text-slate-600 tabular-nums shrink-0">
                 Lektionen: <strong>{unitLessonsDone}/{unitLessons.length}</strong> · Vokabeln:{' '}
                 <strong>{unitVocabMastered}/{unitVocab.length}</strong>
+                {unitVocabHalf > 0 && (
+                  <span className="text-amber-700 font-semibold"> ({unitVocabHalf} halb)</span>
+                )}
               </div>
             </div>
 
@@ -411,7 +417,12 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             type="button"
             onClick={() =>
               onNavigate('alltag', {
-                alltagTab: activeUnit.id === 'u4' ? 'clock' : activeUnit.id === 'u3' ? 'family' : 'listening',
+                alltagTab:
+                  activeUnit.id === 'u3' || activeUnit.id === 'u4'
+                    ? 'clock'
+                    : activeUnit.id === 'u2'
+                      ? 'family'
+                      : 'listening',
               })
             }
             className="text-left bg-white border border-slate-200 rounded-xl p-4 hover:border-blue-600 transition-colors space-y-1"

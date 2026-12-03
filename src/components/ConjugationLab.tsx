@@ -1,8 +1,13 @@
-import React, {useMemo, useState} from 'react';
-import {Check, Flame, RefreshCw, Volume2, X} from 'lucide-react';
+import React, {useMemo, useRef, useState} from 'react';
+import {AlertCircle, Check, Flame, RefreshCw, Volume2, X} from 'lucide-react';
 import {VERB_ENTRIES} from '../data/curriculum';
 import {LearningProgress, VerbEntry, VerbForm} from '../types/learning';
-import {normalizeFrenchAnswer, speakFrench} from '../utils/speech';
+import {
+  playCorrectSound,
+  playHalfMistakeSound,
+  playWrongSound,
+} from '../utils/sounds';
+import {AnswerStatus, evaluateFrenchAnswer, speakFrench} from '../utils/speech';
 import {AccentBar} from './AccentBar';
 
 interface ConjugationLabProps {
@@ -42,9 +47,11 @@ export const ConjugationLab: React.FC<ConjugationLabProps> = ({
   const [userInput, setUserInput] = useState('');
   const [combo, setCombo] = useState(0);
   const [feedback, setFeedback] = useState<{
-    correct: boolean;
+    status: AnswerStatus;
     expected: string;
+    reasonDe?: string;
   } | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const activeVerb = useMemo(
     () => VERB_ENTRIES.find((v) => v.id === selectedVerbId) ?? VERB_ENTRIES[0],
@@ -55,6 +62,7 @@ export const ConjugationLab: React.FC<ConjugationLabProps> = ({
     setCurrentTask(buildRandomTask(nextFilter));
     setUserInput('');
     setFeedback(null);
+    requestAnimationFrame(() => inputRef.current?.focus());
   };
 
   const handleSubmitSprint = (e: React.FormEvent) => {
@@ -63,21 +71,29 @@ export const ConjugationLab: React.FC<ConjugationLabProps> = ({
 
     const expectedVerbOnly = `${currentTask.form.stem}${currentTask.form.ending}`;
     const expectedFull = currentTask.form.full;
-    const normalizedUser = normalizeFrenchAnswer(userInput);
+    const evaluation = evaluateFrenchAnswer(userInput, [expectedVerbOnly, expectedFull]);
 
-    const isCorrect =
-      normalizedUser === normalizeFrenchAnswer(expectedVerbOnly) ||
-      normalizedUser === normalizeFrenchAnswer(expectedFull);
-
-    if (isCorrect) {
+    if (evaluation.status === 'correct') {
+      playCorrectSound();
       const nextCombo = combo + 1;
       setCombo(nextCombo);
       const xp = nextCombo >= 3 ? 15 : 10;
       onVerbCorrect(currentTask.verb.id, xp);
-      setFeedback({correct: true, expected: expectedFull});
+      speakFrench(expectedFull);
+      setFeedback({status: 'correct', expected: expectedFull});
+    } else if (evaluation.status === 'half') {
+      playHalfMistakeSound();
+      onVerbCorrect(currentTask.verb.id, 6);
+      speakFrench(expectedFull);
+      setFeedback({
+        status: 'half',
+        expected: expectedFull,
+        reasonDe: evaluation.reasonDe,
+      });
     } else {
+      playWrongSound();
       setCombo(0);
-      setFeedback({correct: false, expected: expectedFull});
+      setFeedback({status: 'wrong', expected: expectedFull});
     }
   };
 
@@ -297,6 +313,7 @@ export const ConjugationLab: React.FC<ConjugationLabProps> = ({
                   {currentTask.form.pronoun}
                 </span>
                 <input
+                  ref={inputRef}
                   type="text"
                   value={userInput}
                   onChange={(e) => setUserInput(e.target.value)}
@@ -310,23 +327,33 @@ export const ConjugationLab: React.FC<ConjugationLabProps> = ({
 
             <AccentBar
               disabled={feedback !== null}
+              inputRef={inputRef}
+              currentValue={userInput}
+              onChangeValue={setUserInput}
               onInsert={(c) => setUserInput((prev) => prev + c)}
             />
 
             {feedback && (
               <div
                 className={`p-4 rounded-lg border space-y-2 ${
-                  feedback.correct
+                  feedback.status === 'correct'
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                    : feedback.status === 'half'
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="font-semibold text-sm flex items-center gap-1.5">
-                    {feedback.correct ? (
+                    {feedback.status === 'correct' ? (
                       <>
                         <Check className="w-4 h-4" />
                         <span>Super! „{feedback.expected}“ ist genau richtig.</span>
+                      </>
+                    ) : feedback.status === 'half' ? (
+                      <>
+                        <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>Halber Fehler – „{feedback.expected}“ (+6 XP)</span>
                       </>
                     ) : (
                       <>
@@ -344,6 +371,9 @@ export const ConjugationLab: React.FC<ConjugationLabProps> = ({
                     <span>Hören</span>
                   </button>
                 </div>
+                {feedback.reasonDe && (
+                  <p className="text-xs font-medium text-amber-900">{feedback.reasonDe}</p>
+                )}
                 <p className="text-xs opacity-90">
                   Beispiel: {currentTask.form.exampleFr}
                 </p>
