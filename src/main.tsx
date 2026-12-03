@@ -5,7 +5,25 @@ import App from './App.tsx';
 import './index.css';
 
 if ('serviceWorker' in navigator) {
-  registerSW({immediate: true});
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
+  const updateSW = registerSW({
+    immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      if (registration) {
+        registration.update().catch(() => {});
+      }
+    },
+    onNeedRefresh() {
+      updateSW(true);
+    },
+  });
 }
 
 interface ErrorBoundaryState {

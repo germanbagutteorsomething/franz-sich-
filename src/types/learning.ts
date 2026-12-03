@@ -4,6 +4,7 @@ export type NavSection =
   | 'grammar'
   | 'alltag'
   | 'exam'
+  | 'games'
   | 'mission';
 
 export type GrammarSubTab = 'conjugation' | 'quizzes' | 'fehlerteufel' | 'cheatsheet';
@@ -188,13 +189,22 @@ export type TimetableData = Record<string, string[]>;
 
 export interface LessonTask {
   id: string;
-  type: 'choice' | 'input';
+  type: 'choice' | 'input' | 'order';
   promptDe: string;
   sentenceFr: string;
   options?: string[];
+  tokens?: string[];
   answer: string;
   acceptableAnswers?: string[];
+  hintDe?: string;
   explanationDe: string;
+}
+
+export interface LessonKeyVocab {
+  fr: string;
+  de: string;
+  phonetic?: string;
+  note?: string;
 }
 
 export interface LessonDefinition {
@@ -210,18 +220,23 @@ export interface LessonDefinition {
     fr: string;
     de: string;
   }[];
+  keyVocab?: LessonKeyVocab[];
   ruleTitle: string;
   ruleExplanationDe: string;
   ruleHighlights: {
     fr: string;
     de: string;
   }[];
+  tipDe?: string;
   tasks: LessonTask[];
 }
 
 export interface LearningProgress {
   activeUnitId: string;
   xp: number;
+  spentXp: number;
+  arcadeHighScores: Record<string, number>;
+  arcadeGamesPlayed: number;
   streakDays: number;
   lastActiveDate: string;
   dailyMissionCompletedDate: string | null;

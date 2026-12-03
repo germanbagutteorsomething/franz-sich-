@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {AlltagHub} from './components/AlltagHub';
+import {ArcadeHub} from './components/ArcadeHub';
 import {DailyMission} from './components/DailyMission';
 import {GrammarHub} from './components/GrammarHub';
 import {Header} from './components/Header';
@@ -23,6 +24,7 @@ import {
   DEFAULT_CUSTOM_FAMILY,
   DEFAULT_TIMETABLE,
   exportLearningBackup,
+  getAvailableXpTokens,
   getTodayIsoDate,
   loadCustomFamily,
   loadProgress,
@@ -33,6 +35,8 @@ import {
   saveProgress,
   saveTimetable,
 } from './utils/storage';
+
+const APP_VERSION = 'v1.0';
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('lessons');
@@ -232,6 +236,45 @@ export default function App() {
     }));
   };
 
+  const handleStartArcadeGame = (gameId: string, tokenCost: number): boolean => {
+    if (getAvailableXpTokens(progress) < tokenCost) {
+      return false;
+    }
+    updateProgress((prev) => {
+      if (getAvailableXpTokens(prev) < tokenCost) {
+        return prev;
+      }
+      return {
+        ...prev,
+        spentXp: prev.spentXp + tokenCost,
+        arcadeGamesPlayed: prev.arcadeGamesPlayed + 1,
+        arcadeHighScores: {
+          ...prev.arcadeHighScores,
+          [gameId]: prev.arcadeHighScores[gameId] ?? 0,
+        },
+      };
+    });
+    return true;
+  };
+
+  const handleFinishArcadeGame = (
+    gameId: string,
+    score: number,
+    bonusTokens = 0
+  ) => {
+    updateProgress((prev) => {
+      const prevBest = prev.arcadeHighScores[gameId] ?? 0;
+      return {
+        ...prev,
+        xp: prev.xp + bonusTokens,
+        arcadeHighScores: {
+          ...prev.arcadeHighScores,
+          [gameId]: Math.max(prevBest, score),
+        },
+      };
+    });
+  };
+
   const handleExportBackup = () => {
     const content = exportLearningBackup(progress, customFamily, timetable);
     const blob = new Blob([content], {type: 'application/json'});
@@ -277,6 +320,7 @@ export default function App() {
         activeSection={activeSection}
         onNavigate={(sec) => handleNavigate(sec)}
         missionDoneToday={missionDoneToday}
+        availableTokens={getAvailableXpTokens(progress)}
       />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
@@ -352,6 +396,15 @@ export default function App() {
           />
         )}
 
+        {activeSection === 'games' && (
+          <ArcadeHub
+            progress={progress}
+            onStartArcadeGame={handleStartArcadeGame}
+            onFinishArcadeGame={handleFinishArcadeGame}
+            onNavigateToEarn={(sec) => handleNavigate(sec)}
+          />
+        )}
+
         {activeSection === 'mission' && (
           <DailyMission
             missionDoneToday={missionDoneToday}
@@ -366,7 +419,10 @@ export default function App() {
           <p>
             Atelier Français 7 · Lehrplan-orientiertes Übungsportal für Klasse 7 Gymnasium NRW (Cornelsen À plus! 1).
           </p>
-          <p>Offline-fähig (PWA) · Lernstand lokal gespeichert &amp; exportierbar</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>Offline-fähig (PWA) · Lernstand lokal gespeichert &amp; exportierbar</span>
+            <span className="font-mono font-semibold text-slate-600">{APP_VERSION}</span>
+          </div>
         </div>
       </footer>
 

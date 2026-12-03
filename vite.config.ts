@@ -110,6 +110,13 @@ export default defineConfig(() => {
             // Mirror compiled static site (including sw.js, workbox, manifest)
             // into /docs so GitHub Pages "Deploy from a branch -> /docs" works immediately.
             const docsDir = path.resolve(__dirname, 'docs');
+            const docsCnamePath = path.join(docsDir, 'CNAME');
+            const rootCnamePath = path.resolve(__dirname, 'CNAME');
+            const savedDocsCname = fs.existsSync(docsCnamePath)
+              ? fs.readFileSync(docsCnamePath, 'utf-8')
+              : fs.existsSync(rootCnamePath)
+                ? fs.readFileSync(rootCnamePath, 'utf-8')
+                : null;
             if (fs.existsSync(distDir)) {
               fs.rmSync(docsDir, {recursive: true, force: true});
               fs.mkdirSync(docsDir, {recursive: true});
@@ -119,6 +126,9 @@ export default defineConfig(() => {
                 filter: (src) => !src.includes(`${path.sep}aistudio`),
               });
               fs.writeFileSync(path.join(docsDir, '.nojekyll'), '');
+              if (savedDocsCname !== null) {
+                fs.writeFileSync(docsCnamePath, savedDocsCname);
+              }
             }
           },
         },

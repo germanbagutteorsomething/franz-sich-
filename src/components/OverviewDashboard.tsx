@@ -4,8 +4,10 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  Coins,
   Download,
   Flame,
+  Gamepad2,
   Play,
   RotateCcw,
   Sparkles,
@@ -25,7 +27,7 @@ import {
   LessonDefinition,
   NavSection,
 } from '../types/learning';
-import {getLevelInfo} from '../utils/storage';
+import {getAvailableXpTokens, getLevelInfo} from '../utils/storage';
 
 interface OverviewDashboardProps {
   progress: LearningProgress;
@@ -85,6 +87,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     unitLessons[0];
 
   const levelInfo = getLevelInfo(progress.xp);
+  const availableTokens = getAvailableXpTokens(progress);
   const levelSpan = Math.max(1, levelInfo.nextXp - levelInfo.minXp);
   const levelPct = Math.min(
     100,
@@ -215,7 +218,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             </div>
           </div>
 
-          {/* Active Unité Banner & 3 Sequential Real Lessons */}
+          {/* Active Unité Banner & 4 Sequential Real Lessons */}
           <div className="pt-2 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
               <div>
@@ -235,7 +238,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {unitLessons.map((lesson) => {
                 const isDone = progress.completedLessonIds.includes(lesson.id);
                 return (
@@ -250,7 +253,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-mono text-slate-500">
-                          Schritt {lesson.order} · {lesson.durationMin} Min.
+                          Lektion {lesson.order} · {lesson.durationMin} Min.
                         </span>
                         <span
                           className={`font-semibold ${
@@ -260,14 +263,14 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                           {isDone ? 'Abgeschlossen' : 'Offen'}
                         </span>
                       </div>
-                      <h2 className="font-display text-base font-bold text-slate-900">
+                      <h2 className="font-display text-base font-bold text-slate-900 leading-snug">
                         {lesson.title}
                       </h2>
-                      <p className="text-xs sm:text-sm text-slate-600">
+                      <p className="text-xs text-slate-600">
                         {lesson.subtitleDe}
                       </p>
                       <p className="text-xs text-slate-500 pt-1">
-                        Dialog + Merkregel + {lesson.tasks.length} Übungen
+                        Dialog + {lesson.keyVocab?.length ?? 5} Wörter + Regel + {lesson.tasks.length} Übungen
                       </p>
                     </div>
 
@@ -280,7 +283,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                           : 'bg-blue-700 text-white hover:bg-blue-800'
                       }`}
                     >
-                      <span>{isDone ? 'Lektion wiederholen' : 'Lektion starten'}</span>
+                      <span>{isDone ? 'Wiederholen' : 'Starten'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
@@ -306,11 +309,21 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               Ziel {levelInfo.nextXp} XP
             </span>
           </div>
-          <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-blue-700 transition-all duration-300"
-              style={{width: `${levelPct}%`}}
-            />
+          <div className="space-y-1.5">
+            <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-700 transition-all duration-300"
+                style={{width: `${levelPct}%`}}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('games')}
+              className="text-xs font-semibold text-amber-700 hover:text-amber-900 inline-flex items-center gap-1"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              <span>Spiel-Tokens: {availableTokens} XP einlösen</span>
+            </button>
           </div>
         </div>
 
@@ -445,6 +458,32 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             <p className="text-xs text-slate-600">
               Regeln & Kernwortschatz übersichtlich ausdrucken
             </p>
+          </button>
+        </div>
+
+        {/* XP-Token Arcade Callout */}
+        <div className="bg-white border border-amber-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <Gamepad2 className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="font-display font-bold text-slate-900 text-sm sm:text-base">
+                XP-Spielhalle: Pariser Wort-Sprint, Satz-Magnet &amp; Blitz-Paare
+              </p>
+              <p className="text-xs sm:text-sm text-slate-600">
+                Setze deine gesammelten XP als Spiel-Tokens ein (ohne dein Niveau zu verlieren) und gewinne Bonus-Tokens zurück. Aktuell verfügbar:{' '}
+                <strong className="text-amber-800">{availableTokens} XP-Tokens</strong>.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('games')}
+            className="px-4 py-2.5 bg-amber-600 text-white text-xs sm:text-sm font-semibold rounded-lg hover:bg-amber-700 transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 self-start sm:self-center"
+          >
+            <span>Zur Spielhalle</span>
+            <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       </section>

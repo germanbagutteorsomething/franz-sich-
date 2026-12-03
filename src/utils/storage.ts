@@ -25,6 +25,9 @@ function getYesterdayIsoDate(): string {
 export const DEFAULT_PROGRESS: LearningProgress = {
   activeUnitId: 'u1',
   xp: 0,
+  spentXp: 0,
+  arcadeHighScores: {},
+  arcadeGamesPlayed: 0,
   streakDays: 1,
   lastActiveDate: getTodayIsoDate(),
   dailyMissionCompletedDate: null,
@@ -41,6 +44,10 @@ export const DEFAULT_PROGRESS: LearningProgress = {
   examBestScores: {},
   unlockedBadgeIds: [],
 };
+
+export function getAvailableXpTokens(progress: LearningProgress): number {
+  return Math.max(0, (progress.xp ?? 0) - (progress.spentXp ?? 0));
+}
 
 export const DEFAULT_CUSTOM_FAMILY: CustomFamilyMember[] = [
   {
@@ -175,6 +182,9 @@ export function loadProgress(): LearningProgress {
       ...DEFAULT_PROGRESS,
       ...parsed,
       activeUnitId: normalizedUnitId,
+      spentXp: typeof parsed.spentXp === 'number' && parsed.spentXp >= 0 ? parsed.spentXp : 0,
+      arcadeHighScores: parsed.arcadeHighScores && typeof parsed.arcadeHighScores === 'object' ? parsed.arcadeHighScores : {},
+      arcadeGamesPlayed: typeof parsed.arcadeGamesPlayed === 'number' ? parsed.arcadeGamesPlayed : 0,
       completedLessonIds: Array.isArray(parsed.completedLessonIds) ? parsed.completedLessonIds : [],
       halfMistakeVocabIds: Array.isArray(parsed.halfMistakeVocabIds) ? parsed.halfMistakeVocabIds : [],
       fehlerteufelSolvedIds: Array.isArray(parsed.fehlerteufelSolvedIds) ? parsed.fehlerteufelSolvedIds : [],
@@ -281,6 +291,18 @@ export function parseLearningBackup(rawJson: string): BackupPayload | null {
       ...DEFAULT_PROGRESS,
       ...parsed.progress,
       activeUnitId: normalizedUnit,
+      spentXp:
+        typeof parsed.progress.spentXp === 'number' && parsed.progress.spentXp >= 0
+          ? parsed.progress.spentXp
+          : 0,
+      arcadeHighScores:
+        parsed.progress.arcadeHighScores && typeof parsed.progress.arcadeHighScores === 'object'
+          ? parsed.progress.arcadeHighScores
+          : {},
+      arcadeGamesPlayed:
+        typeof parsed.progress.arcadeGamesPlayed === 'number'
+          ? parsed.progress.arcadeGamesPlayed
+          : 0,
       completedLessonIds: Array.isArray(parsed.progress.completedLessonIds)
         ? parsed.progress.completedLessonIds
         : [],

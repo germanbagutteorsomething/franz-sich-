@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Volume2, VolumeX} from 'lucide-react';
+import {Coins, Volume2, VolumeX} from 'lucide-react';
 import {NavSection} from '../types/learning';
 import {isSoundMuted, setSoundMuted} from '../utils/sounds';
 import {PWAInstallButton} from './PWAInstallButton';
@@ -8,6 +8,7 @@ interface HeaderProps {
   activeSection: NavSection;
   onNavigate: (section: NavSection) => void;
   missionDoneToday: boolean;
+  availableTokens: number;
 }
 
 const NAV_ITEMS: {id: NavSection; label: string}[] = [
@@ -16,12 +17,14 @@ const NAV_ITEMS: {id: NavSection; label: string}[] = [
   {id: 'grammar', label: 'Grammatik'},
   {id: 'alltag', label: 'Alltag'},
   {id: 'exam', label: 'Klassenarbeit'},
+  {id: 'games', label: 'Spiele'},
 ];
 
 export const Header: React.FC<HeaderProps> = ({
   activeSection,
   onNavigate,
   missionDoneToday,
+  availableTokens,
 }) => {
   const [muted, setMuted] = useState<boolean>(() => isSoundMuted());
 
@@ -43,10 +46,10 @@ export const Header: React.FC<HeaderProps> = ({
           Atelier Français 7
         </button>
 
-        {/* Zone 2: 5 concise single-line text links */}
+        {/* Zone 2: Concise single-line text links */}
         <nav
           aria-label="Hauptnavigation"
-          className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
+          className="hidden md:flex items-center gap-4 lg:gap-6 text-sm font-medium text-slate-600"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.id;
@@ -73,8 +76,21 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Install CTA + Sound Toggle + Primary CTA */}
+        {/* Zone 3: XP-Tokens + Install CTA + Sound Toggle + Primary CTA */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('games')}
+            title="Verfügbare XP-Tokens für Mini-Spiele"
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+              activeSection === 'games'
+                ? 'bg-amber-100 border-amber-300 text-amber-900'
+                : 'bg-amber-50/70 border-amber-200 text-amber-800 hover:bg-amber-100'
+            }`}
+          >
+            <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="tabular-nums">{availableTokens} XP</span>
+          </button>
           <PWAInstallButton />
           <button
             type="button"
