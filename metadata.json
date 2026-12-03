@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Français 7",
+  "description": "Interaktives Französisch-Lernportal für die 7. Klasse Gymnasium NRW mit Vokabeltrainer, Verben konjugieren, Familie vorstellen und Grammatik-Quizzen nach Cornelsen und Découvertes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
