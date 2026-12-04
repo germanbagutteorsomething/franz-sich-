@@ -1,6 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import {ArrowLeft, Check, Trophy, Volume2, X} from 'lucide-react';
 import {GRAMMAR_TOPICS, VERB_ENTRIES, VOCAB_ITEMS} from '../data/curriculum';
+import {formatVocabFrench} from '../data/vocab/helpers';
 import {playCorrectSound, playWrongSound} from '../utils/sounds';
 import {speakFrench} from '../utils/speech';
 
@@ -29,7 +30,7 @@ function buildMissionDeck(): MissionItem[] {
       .slice(0, 3)
       .map((d) => d.german);
     const options = [v.german, ...distractors].sort(() => Math.random() - 0.5);
-    const frLabel = v.article ? `${v.article} ${v.french}` : v.french;
+    const frLabel = formatVocabFrench(v);
     return {
       id: `m-v-${v.id}`,
       category: 'Vokabel-Check',

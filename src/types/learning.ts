@@ -20,9 +20,12 @@ export interface VocabItem {
   article?: string;
   german: string;
   gender: GenderCode;
+  wordType?: string;
   phoneticHint: string;
   exampleFr: string;
   exampleDe: string;
+  contextGapFr?: string;
+  contextAnswer?: string;
 }
 
 export interface CurriculumUnit {

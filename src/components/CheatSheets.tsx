@@ -6,6 +6,7 @@ import {
   VERB_ENTRIES,
   VOCAB_ITEMS,
 } from '../data/curriculum';
+import {formatVocabFrench} from '../data/vocab/helpers';
 import {speakFrench} from '../utils/speech';
 
 interface CheatSheetsProps {
@@ -140,7 +141,7 @@ export const CheatSheets: React.FC<CheatSheetsProps> = ({initialUnitId}) => {
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {unitWords.map((word) => {
-              const fr = word.article ? `${word.article} ${word.french}` : word.french;
+              const fr = formatVocabFrench(word);
               return (
                 <div
                   key={word.id}

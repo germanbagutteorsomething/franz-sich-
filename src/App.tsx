@@ -36,7 +36,7 @@ import {
   saveTimetable,
 } from './utils/storage';
 
-const APP_VERSION = 'v1.0';
+const APP_VERSION = 'v1.1';
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('lessons');

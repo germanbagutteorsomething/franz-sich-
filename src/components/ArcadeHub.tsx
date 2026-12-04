@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {CURRICULUM_UNITS, VOCAB_ITEMS} from '../data/curriculum';
+import {formatVocabFrench} from '../data/vocab/helpers';
 import {LearningProgress, NavSection, VocabItem} from '../types/learning';
 import {playCorrectSound, playWrongSound} from '../utils/sounds';
 import {speakFrench} from '../utils/speech';
@@ -76,9 +77,7 @@ interface SprintPrompt {
 
 function buildSprintPrompt(pool: VocabItem[]): SprintPrompt {
   const item = pool[Math.floor(Math.random() * pool.length)] ?? VOCAB_ITEMS[0];
-  const fr = item.article && !item.french.startsWith(item.article)
-    ? `${item.article} ${item.french}`
-    : item.french;
+  const fr = formatVocabFrench(item);
   const frToDe = Math.random() > 0.45;
   const others = VOCAB_ITEMS.filter((v) => v.id !== item.id)
     .sort(() => Math.random() - 0.5)
@@ -95,12 +94,9 @@ function buildSprintPrompt(pool: VocabItem[]): SprintPrompt {
       answer: item.german,
     };
   }
-  const options = [
-    fr,
-    ...others.map((o) =>
-      o.article && !o.french.startsWith(o.article) ? `${o.article} ${o.french}` : o.french
-    ),
-  ].sort(() => Math.random() - 0.5);
+  const options = [fr, ...others.map((o) => formatVocabFrench(o))].sort(
+    () => Math.random() - 0.5
+  );
   return {
     item,
     promptLabel: item.german,
@@ -184,7 +180,7 @@ function buildPairWave(pool: VocabItem[]): {
     .slice(0, 5)
     .map((v) => ({
       id: v.id,
-      fr: v.article && !v.french.startsWith(v.article) ? `${v.article} ${v.french}` : v.french,
+      fr: formatVocabFrench(v),
       de: v.german,
     }));
   return {

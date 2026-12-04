@@ -95,7 +95,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   );
 
   const totalVocab = VOCAB_ITEMS.length;
-  const masteredVocab = progress.masteredVocabIds.length;
+  const validVocabIds = new Set(VOCAB_ITEMS.map((v) => v.id));
+  const masteredVocab = progress.masteredVocabIds.filter((id) =>
+    validVocabIds.has(id)
+  ).length;
   const totalVerbCorrect = Object.values(progress.verbCorrectCount).reduce(
     (sum, v) => sum + v,
     0

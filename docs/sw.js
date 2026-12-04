@@ -87,7 +87,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "c9d76fb3b4b42021c2e5a059edbb0663"
   }, {
     "url": "index.html",
-    "revision": "e7f40db6e6981543dec72f4ee7812c1e"
+    "revision": "9c29b600b0ce579b8b7643dd8018a683"
   }, {
     "url": "icon.svg",
     "revision": "0c5fbbb72a694d797362e377e70f5dd6"
@@ -98,10 +98,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/index-DJsogp8l.js",
+    "url": "assets/index-FAMA9MJO.css",
     "revision": null
   }, {
-    "url": "assets/index-CiCQRC5W.css",
+    "url": "assets/index-Ba1-Bc71.js",
     "revision": null
   }, {
     "url": "assets/family_paris_scene_1796231083387-B4YiVS44.jpg",
